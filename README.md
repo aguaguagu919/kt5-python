@@ -1,12 +1,18 @@
-# Защищённый API-модуль
-Установите зависимости (`pip install -r requirements.txt`), задайте JWT_SECRET и запустите API. В PowerShell:
+# Каталог · Celery и GraphQL
+Фоновая задача имитирует отправку уведомления о добавлении товара. Вариант Б — GraphQL на strawberry-graphql.
+
+## Запуск
+Python 3.12, Redis на localhost:6379. Установите зависимости командой `pip install -r requirements.txt`. Задайте JWT_SECRET случайной строкой длиной от 32 символов, например в PowerShell:
 
 ```powershell
 $env:JWT_SECRET = python -c "import secrets; print(secrets.token_hex(32))"
 python -m uvicorn app.main:app
 ```
 
-Swagger UI открыт по http://localhost:8000/docs. Через POST /auth/register зарегистрируйте отдельный email администратора. Из второго терминала в той же папке выполните `python -m app.make_admin <email>`. Обычная регистрация всегда назначает роль user.
+Во втором терминале запустите отдельный процесс `python -m celery -A app.tasks.service:celery worker --pool=solo --loglevel=INFO`. Адреса брокера и хранилища результатов меняются через CELERY_BROKER_URL и CELERY_RESULT_BACKEND.
 
-## Демонстрация в Postman
-Импортируйте `auth.postman_collection.json`. Укажите в переменных коллекции adminEmail и adminPassword для созданного администратора. На свежем запуске сервера выполните коллекцию по порядку. Она регистрирует обычного пользователя, повторяет регистрацию (409), входит под обеими ролями, проверяет профиль с токеном и без него (401), проверяет /admin (403 и 200) и шестую попытку входа с одного адреса (429). Для повторного запуска дождитесь новой минуты или перезапустите сервер.
+## Демонстрация
+1. Откройте /docs. В POST /auth/register укажите email и password. Нажмите Authorize, в поле username введите email.
+2. В POST /products отправьте `{"name":"Чай","price":"250.00","stock":5}`. API возвращает товар и task_id, пока отдельный worker выполняет двухсекундную задачу.
+3. В GET /tasks/{task_id} сначала виден PENDING и result=null, после выполнения — SUCCESS и текст уведомления. В терминале worker появляется тот же текст.
+4. Откройте /graphql. Выполните по очереди `{ products { name } }` и `{ products { id name price stock } }`. Оба запроса читают те же товары из SQLAlchemy. В первом ответе только названия, во втором — карточки для каталога. Клиент выбирает нужные поля без отдельного REST-маршрута для каждого представления.
